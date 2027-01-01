@@ -1,16 +1,24 @@
 from abc import abstractmethod
 
+from arrapi.exceptions import NotFound
 from arrapi.objs.base import BaseObj
 
 _DEFAULT_PAGE_SIZE = 250
 
 
-def _paginate(paged_getter, page_size=_DEFAULT_PAGE_SIZE):
+def _paginate(paged_getter, page_size=_DEFAULT_PAGE_SIZE, *, fallback=None):
     """Yield every record returned by a Sonarr or Radarr ``/paged`` endpoint."""
     page = 1
     seen = 0
     while True:
-        response = paged_getter(page=page, pageSize=page_size) or {}
+        try:
+            response = paged_getter(page=page, pageSize=page_size) or {}
+        except NotFound:
+            # Only a missing first page indicates an unsupported endpoint.
+            if page != 1 or fallback is None:
+                raise
+            yield from fallback()
+            return
         records = response.get("records", [])
         yield from records
         seen += len(records)
@@ -269,14 +277,13 @@ class RadarrExclusion(SimpleObj):
 
     @classmethod
     def get_all(cls, arr):
-        """Return every Radarr Import List Exclusion.
-
-        Uses the paged endpoint on the modern codebase and the legacy flat
-        endpoint otherwise.
-        """
-        if not arr._raw.new_codebase:
-            return [cls(arr, data) for data in arr._raw.get_exclusions()]
-        return [cls(arr, data) for data in _paginate(arr._raw.get_exclusions_paged)]
+        """Return every Radarr import list exclusion, using pagination when available."""
+        raw = arr._raw
+        if raw.new_codebase:
+            records = _paginate(raw.get_exclusions_paged, fallback=raw.get_exclusions)
+        else:
+            records = raw.get_exclusions()
+        return [cls(arr, data) for data in records]
 
     def _load(self, data):
         super()._load(data)
@@ -295,14 +302,13 @@ class SonarrExclusion(SimpleObj):
 
     @classmethod
     def get_all(cls, arr):
-        """Return every Sonarr Import List Exclusion.
-
-        Uses the paged endpoint on the modern codebase and the legacy flat
-        endpoint otherwise.
-        """
-        if not arr._raw.new_codebase:
-            return [cls(arr, data) for data in arr._raw.get_importlistexclusion()]
-        return [cls(arr, data) for data in _paginate(arr._raw.get_importlistexclusion_paged)]
+        """Return every Sonarr import list exclusion, using pagination when available."""
+        raw = arr._raw
+        if raw.v4:
+            records = _paginate(raw.get_importlistexclusion_paged, fallback=raw.get_importlistexclusion)
+        else:
+            records = raw.get_importlistexclusion()
+        return [cls(arr, data) for data in records]
 
     def _load(self, data):
         super()._load(data)

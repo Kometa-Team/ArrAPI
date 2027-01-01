@@ -70,6 +70,8 @@ class BaseRawAPI(ABC):
             response_json = response.json()
         except JSONDecodeError:
             logger.debug(f"Response ({response.status_code} [{response.reason}]) {response.content}")
+            if response.status_code == 404:
+                raise NotFound(f"({response.status_code} [{response.reason}]) Item Not Found {response.content}")
             if response.status_code >= 400:
                 raise ArrException(f"({response.status_code} [{response.reason}]) {response.content}")
             else:

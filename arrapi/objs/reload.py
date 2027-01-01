@@ -515,6 +515,10 @@ class Series(ReloadObj):
         self.images = self._parse(attrs="images", value_type="image", is_list=True)
         self.year = self._parse(attrs="year", value_type="int")
         self.path = self._parse(attrs="path")
+        if self._raw.v4 and "languageProfileId" in self._data:
+            # Avoid lazy profile requests and sending obsolete IDs back on edits.
+            self._data = self._data.copy()
+            del self._data["languageProfileId"]
         self.languageProfileId = self._parse(attrs="languageProfileId", value_type="int")
         self.languageProfile = self._parse(attrs="languageProfileId", value_type="intLanguageProfile")
         self.seasonFolder = self._parse(attrs="seasonFolder", value_type="bool")
@@ -615,7 +619,7 @@ class Series(ReloadObj):
             Parameters:
                 root_folder (Union[str, int, RootFolder]): Root Folder for the Series.
                 quality_profile (Union[str, int, QualityProfile]): Quality Profile for the Series.
-                language_profile (Optional[Union[str, int, LanguageProfile]]): Language Profile for the Series. Required for older versions.
+                language_profile (Optional[Union[str, int, LanguageProfile]]): Language Profile for the Series. Required on Sonarr 3, ignored on Sonarr 4+.
                 monitor (bool): How to monitor the Series. Valid options are all, future, missing, existing, pilot, firstSeason, latestSeason, or none.
                 season_folder (bool): Use Season Folders for the Series.
                 search (bool): Start search for missing episodes of the Series after adding.

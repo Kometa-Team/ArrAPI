@@ -202,7 +202,7 @@ class SonarrAPI(BaseAPI):
             self,
             root_folder: Union[str, int, "RootFolder"],
             quality_profile: Union[str, int, "QualityProfile"],
-            language_profile: Union[str, int, "LanguageProfile"],
+            language_profile: Optional[Union[str, int, "LanguageProfile"]] = None,
             series_id: Optional[int] = None,
             tvdb_id: Optional[int] = None,
             monitor: str = "all",
@@ -217,7 +217,7 @@ class SonarrAPI(BaseAPI):
             Parameters:
                 root_folder (Union[str, int, RootFolder]): Root Folder for the Series.
                 quality_profile (Union[str, int, QualityProfile]): Quality Profile for the Series.
-                language_profile (Union[str, int, LanguageProfile]): Language Profile for the Series.
+                language_profile (Optional[Union[str, int, LanguageProfile]]): Required on Sonarr 3, ignored on Sonarr 4+.
                 series_id (Optional[int]): Search by Sonarr Series ID.
                 tvdb_id (Optional[int]): Search by TVDb ID.
                 monitor (bool): How to monitor the Series. Valid options are all, future, missing, existing, pilot, firstSeason, latestSeason, or none.
@@ -335,7 +335,7 @@ class SonarrAPI(BaseAPI):
                 ids (List[Union[Series, int, Tuple[Union[Series, int], str]]]): List of TVDB IDs or Series lookups to add.
                 root_folder (Union[str, int, RootFolder]): Root Folder for the Series.
                 quality_profile (Union[str, int, QualityProfile]): Quality Profile for the Series.
-                language_profile (Optional[Union[str, int, LanguageProfile]]): Language Profile for the Series. Required for older versions only.
+                language_profile (Optional[Union[str, int, LanguageProfile]]): Language Profile for the Series. Required on Sonarr 3, ignored on Sonarr 4+.
                 monitor (bool): How to monitor the Series. Valid options are ``all``, ``future``, ``missing``, ``existing``, ``pilot``, ``firstSeason``, ``latestSeason``, or ``none``.
                 season_folder (bool): Use Season Folders for the Series.
                 search (bool): Start search for missing episodes of the Series after adding.
@@ -473,8 +473,10 @@ class SonarrAPI(BaseAPI):
         """ Gets every :class:`~arrapi.objs.reload.LanguageProfile` in Sonarr.
 
             Returns:
-                List[:class:`~arrapi.objs.reload.LanguageProfile`]: List of all Language Profiles
+                List[:class:`~arrapi.objs.reload.LanguageProfile`]: List of all Language Profiles, empty on Sonarr 4+
         """
+        if self._raw.v4:
+            return []
         return [LanguageProfile(self, data) for data in self._raw.get_languageProfile()]
 
     def _validate_language_profile(self, language_profile):

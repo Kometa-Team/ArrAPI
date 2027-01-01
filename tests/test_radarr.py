@@ -1,5 +1,6 @@
 import os, unittest
 from types import SimpleNamespace
+from requests import Response
 from unittest.mock import MagicMock
 
 from arrapi import RadarrAPI, NotFound, Exists
@@ -132,6 +133,35 @@ class RadarrFeatureTests(unittest.TestCase):
         self.assertEqual(list(_paginate(none_getter, page_size=10)), [])
         self.assertEqual(short_getter.call_count, 2)
         none_getter.assert_called_once_with(page=1, pageSize=10)
+
+    def test_exclusions_fall_back_on_empty_404(self):
+        session = MagicMock()
+        missing = Response()
+        missing.status_code = 404
+        missing._content = b""
+        status = MagicMock(status_code=200)
+        status.json.return_value = {"version": "3.2.2"}
+        flat = MagicMock(status_code=200)
+        flat.json.return_value = [{"tmdbId": 11, "movieTitle": "Star Wars", "movieYear": 1977}]
+        session.get.side_effect = [status, missing, flat]
+        api = RadarrAPI("http://localhost", "key", session=session)
+        api.respect_list_exclusions_when_adding()
+        self.assertEqual(api.exclusions, [11])
+        self.assertEqual([call[0][0] for call in session.get.call_args_list], [
+            "http://localhost/api/v3/system/status",
+            "http://localhost/api/v3/exclusions/paged",
+            "http://localhost/api/v3/exclusions",
+        ])
+
+    def test_exclusions_do_not_fall_back_after_first_page(self):
+        raw = MagicMock(new_codebase=True)
+        raw.get_exclusions_paged.side_effect = [
+            {"records": [{"tmdbId": 11}], "totalRecords": 2},
+            NotFound("missing second page"),
+        ]
+        with self.assertRaises(NotFound):
+            RadarrExclusion.get_all(_fake_arr(raw))
+        raw.get_exclusions.assert_not_called()
 
     def test_exclusions_use_paged_or_legacy_endpoint(self):
         paged_raw = MagicMock(new_codebase=True)

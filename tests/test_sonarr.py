@@ -2,7 +2,7 @@ import os, unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-from arrapi import SonarrAPI, NotFound, Exists
+from arrapi import SonarrAPI, NotFound, Exists, Invalid, Series
 from arrapi.objs.reload import Tag
 from arrapi.objs.simple import Episode, Queue, SonarrExclusion
 from arrapi.raws.sonarr import SonarrRawAPI
@@ -106,13 +106,44 @@ def _fake_arr(raw):
 
 
 class SonarrFeatureTests(unittest.TestCase):
+    def test_early_v4_exclusions_fall_back_on_missing_endpoint(self):
+        raw = MagicMock(v4=True)
+        raw.get_importlistexclusion_paged.side_effect = NotFound("missing")
+        raw.get_importlistexclusion.return_value = [{"tvdbId": 42, "title": "HHGTTG"}]
+        self.assertEqual(SonarrExclusion.get_all(_fake_arr(raw))[0].tvdbId, 42)
+
+    def test_language_profiles_by_version(self):
+        for major in (3, 4, 5):
+            with self.subTest(major=major):
+                session = MagicMock()
+                session.get.return_value.status_code = 200
+                session.get.return_value.json.return_value = {"version": f"{major}.0.0"}
+                api = SonarrAPI("http://localhost", "key", session=session)
+                api._validate_root_folder = MagicMock(return_value="/tv")
+                api._validate_quality_profile = MagicMock(return_value=1)
+                session.get.reset_mock()
+                session.get.return_value.json.return_value = [{"id": 2, "name": "English"}]
+                if major == 3:
+                    with self.assertRaises(Invalid):
+                        api._validate_add_options("/tv", 1)
+                    self.assertEqual(api._validate_add_options("/tv", 1, 2)["language_profile"], 2)
+                    session.get.assert_called_once()
+                else:
+                    self.assertEqual(api.language_profile(), [])
+                    series = Series(api, {"id": 1, "title": "Example", "languageProfileId": 2})
+                    self.assertNotIn("languageProfileId", series._data)
+                    self.assertNotIn("language_profile", api._validate_add_options("/tv", 1, 2))
+                    api.get_series = MagicMock()
+                    api.add_series("/tv", 1, tvdb_id=42)
+                    session.get.assert_not_called()
+
     def test_exclusions_use_paged_or_legacy_endpoint(self):
-        paged_raw = MagicMock(new_codebase=True)
+        paged_raw = MagicMock(new_codebase=True, v4=True)
         paged_raw.get_importlistexclusion_paged.side_effect = [
             {"records": [{"tvdbId": 100, "title": "Breaking Bad"}], "totalRecords": 2},
             {"records": [{"tvdbId": 200, "title": "The Wire"}], "totalRecords": 2},
         ]
-        legacy_raw = MagicMock(new_codebase=False)
+        legacy_raw = MagicMock(new_codebase=True, v4=False)
         legacy_raw.get_importlistexclusion.return_value = [{"tvdbId": 42, "title": "HHGTTG"}]
 
         self.assertEqual([ex.tvdbId for ex in SonarrExclusion.get_all(_fake_arr(paged_raw))], [100, 200])
